@@ -36,6 +36,16 @@ def block_external_apps(monkeypatch):
         calls["browser"].append(url)
         return True
 
+    def copy_text(text):
+        calls["clipboard"].append(text)
+        return {"ok": True, "detail": "Prompt copied. Paste with Ctrl+V."}
+
+    def read_text():
+        return ""
+
     monkeypatch.setattr("services.launcher._popen", popen)
     monkeypatch.setattr("services.launcher.webbrowser.open", browser)
+    monkeypatch.setattr("services.clipboard.copy_text", copy_text)
+    monkeypatch.setattr("services.clipboard.read_text", read_text)
+    calls["clipboard"] = []
     return calls

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 from services.paths import config_path
 
@@ -23,8 +24,10 @@ DEFAULT_WORK_LEAK_KEYWORDS = [
 DEFAULT_LAUNCH_ON_ROUTE = True
 DEFAULT_LAUNCH_SCOPE = "focused"
 DEFAULT_AUTO_APPROVE = "edits"
+DEFAULT_CODE_TOOL = "claude"
 AUTO_APPROVE_MODES = ("off", "edits", "bypass")
 LAUNCH_SCOPES = ("focused", "all")
+CODE_TOOLS = ("claude", "antigravity")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "port": DEFAULT_PORT,
@@ -33,6 +36,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "launch_on_route": DEFAULT_LAUNCH_ON_ROUTE,
     "launch_scope": DEFAULT_LAUNCH_SCOPE,
     "auto_approve": DEFAULT_AUTO_APPROVE,
+    "code_tool": DEFAULT_CODE_TOOL,
+    "gemini_url": "",
+    "antigravity_path": "",
 }
 
 
@@ -48,6 +54,9 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
         "launch_on_route": DEFAULT_LAUNCH_ON_ROUTE,
         "launch_scope": DEFAULT_LAUNCH_SCOPE,
         "auto_approve": DEFAULT_AUTO_APPROVE,
+        "code_tool": DEFAULT_CODE_TOOL,
+        "gemini_url": "",
+        "antigravity_path": "",
     }
     if not isinstance(loaded, dict):
         return data
@@ -69,6 +78,15 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
     approve = loaded.get("auto_approve", data["auto_approve"])
     if approve not in AUTO_APPROVE_MODES:
         approve = data["auto_approve"]
+    code_tool = loaded.get("code_tool", data["code_tool"])
+    if code_tool not in CODE_TOOLS:
+        code_tool = data["code_tool"]
+    gemini_url = loaded.get("gemini_url", "")
+    if not isinstance(gemini_url, str) or _gemini_url_error(gemini_url):
+        gemini_url = ""
+    antigravity_path = loaded.get("antigravity_path", "")
+    if not isinstance(antigravity_path, str) or "\x00" in antigravity_path or len(antigravity_path) > 500:
+        antigravity_path = ""
     data.update(
         {
             "port": port,
@@ -77,9 +95,33 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
             "launch_on_route": launch,
             "launch_scope": scope,
             "auto_approve": approve,
+            "code_tool": code_tool,
+            "gemini_url": gemini_url.strip(),
+            "antigravity_path": antigravity_path.strip(),
         }
     )
     return data
+
+
+def _gemini_url_error(value: str) -> str:
+    """Return an error message, or an empty string when the URL is usable."""
+    text = value.strip()
+    if not text:
+        return ""
+    parsed = urlsplit(text)
+    host = (parsed.hostname or "").casefold()
+    if parsed.scheme != "https" or host != "gemini.google.com":
+        return "Gemini URL must be an https://gemini.google.com link, such as a saved Gem."
+    return ""
+
+
+def validate_gemini_url(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Gemini URL must be an https://gemini.google.com link, such as a saved Gem.")
+    error = _gemini_url_error(value)
+    if error:
+        raise ValueError(error)
+    return value.strip()
 
 
 def read_config_file() -> dict[str, Any] | None:
@@ -130,6 +172,9 @@ def save_config_updates(updates: dict[str, Any]) -> dict[str, Any]:
         "launch_on_route",
         "launch_scope",
         "auto_approve",
+        "code_tool",
+        "gemini_url",
+        "antigravity_path",
     ):
         payload[key] = normalized[key]
     path = config_path()

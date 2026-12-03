@@ -53,9 +53,12 @@ def test_ui_has_required_controls():
         "Add project",
         "Open the tool when routing",
         "Approve edits",
+        "Paste brief from clipboard",
+        "Prompt copied. Paste with Ctrl+V.",
+        "Google Antigravity",
     ):
         assert label in page or label.replace("&", "&amp;") in page
-    assert "if (guard.block_copy)" in page
+    assert "copied.guard.block_copy" in page
     assert "if (!route.copy_allowed)" in page
     assert page.index("if (!route.copy_allowed)") < page.index("writeClipboard(route.text)")
     assert "Content-Security-Policy" in page

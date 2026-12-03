@@ -10,10 +10,18 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
+from services import clipboard
 from services.alerts import DoorbellPayload, alert_by_id, append_alert, read_alerts
 from services.bootstrapper import doorbell_script, ensure_directories, health_report, install_missing
-from services.config import LAUNCH_SCOPES, AUTO_APPROVE_MODES, load_config
-from services.files import clean_processed_inbox, list_briefs, list_inbox, read_brief, read_preset
+from services.config import AUTO_APPROVE_MODES, CODE_TOOLS, LAUNCH_SCOPES, load_config, save_config_updates, validate_gemini_url
+from services.files import (
+    clean_processed_inbox,
+    list_briefs,
+    list_inbox,
+    read_brief,
+    read_preset,
+    save_pasted_brief,
+)
 from services.guard import evaluate
 from services.launcher import launch_for_route
 from services.permissions import sync_claude_permissions
@@ -70,6 +78,13 @@ class SettingsBody(BaseModel):
     launch_on_route: bool
     launch_scope: str
     auto_approve: str
+    gemini_url: str | None = None
+    antigravity_path: str | None = None
+    code_tool: str | None = None
+
+
+class PasteBody(BaseModel):
+    text: str = ""
 
 
 def _call(func, *args, **kwargs):
@@ -175,6 +190,24 @@ def create_app() -> FastAPI:
         removed = clean_processed_inbox()
         return {"removed": removed, "files": list_inbox()}
 
+    @app.post("/api/briefs/paste")
+    def briefs_paste(body: PasteBody) -> dict:
+        text = body.text if body.text.strip() else clipboard.read_text()
+        return _call(save_pasted_brief, text)
+
+    @app.post("/api/clipboard")
+    def clipboard_copy(body: GuardBody) -> dict:
+        guard = evaluate(body.text)
+        if guard["block_copy"]:
+            return {
+                "ok": False,
+                "detail": "Copy blocked because this prompt contains work data.",
+                "guard": guard,
+            }
+        copied = clipboard.copy_text(body.text)
+        copied["guard"] = guard
+        return copied
+
     @app.get("/api/alerts")
     def alerts() -> dict:
         return {"alerts": read_alerts()}
@@ -241,15 +274,25 @@ def create_app() -> FastAPI:
             source_brief=body.source_brief,
         )
         prefs = load_config()
+        if result["copy_allowed"]:
+            result["clipboard"] = clipboard.copy_text(result["text"])
+        else:
+            result["clipboard"] = {
+                "ok": False,
+                "detail": "Copy blocked because this prompt contains work data.",
+            }
         try:
             result["launch"] = launch_for_route(
                 result["destination"],
                 result["open_projects"],
                 enabled=bool(prefs["launch_on_route"]),
                 scope=str(prefs["launch_scope"]),
+                prompt=result["text"] if result["copy_allowed"] else "",
+                gemini_url=str(prefs["gemini_url"]),
+                antigravity_path=str(prefs["antigravity_path"]),
             )
         except Exception as exc:
-            result["launch"] = {"launched": False, "target": None, "detail": str(exc)}
+            result["launch"] = {"launched": False, "target": None, "detail": str(exc), "prompt_file": None}
         return result
 
     @app.get("/api/settings")
@@ -259,8 +302,12 @@ def create_app() -> FastAPI:
             "launch_on_route": current["launch_on_route"],
             "launch_scope": current["launch_scope"],
             "auto_approve": current["auto_approve"],
+            "code_tool": current["code_tool"],
+            "gemini_url": current["gemini_url"],
+            "antigravity_path": current["antigravity_path"],
             "launch_scopes": list(LAUNCH_SCOPES),
             "auto_approve_modes": list(AUTO_APPROVE_MODES),
+            "code_tools": list(CODE_TOOLS),
         }
 
     @app.post("/api/settings")
@@ -269,26 +316,38 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Launch scope must be focused or all.")
         if body.auto_approve not in AUTO_APPROVE_MODES:
             raise HTTPException(status_code=400, detail="Auto-approve must be off, edits, or bypass.")
+        updates = {
+            "launch_on_route": body.launch_on_route,
+            "launch_scope": body.launch_scope,
+            "auto_approve": body.auto_approve,
+        }
+        if body.code_tool is not None:
+            if body.code_tool not in CODE_TOOLS:
+                raise HTTPException(status_code=400, detail="Code tool must be claude or antigravity.")
+            updates["code_tool"] = body.code_tool
+        if body.gemini_url is not None:
+            try:
+                updates["gemini_url"] = validate_gemini_url(body.gemini_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if body.antigravity_path is not None:
+            if "\x00" in body.antigravity_path or len(body.antigravity_path) > 500:
+                raise HTTPException(status_code=400, detail="Antigravity path is not usable.")
+            updates["antigravity_path"] = body.antigravity_path.strip()
         outcome = sync_claude_permissions(body.auto_approve)
         if not outcome.get("ok"):
             raise HTTPException(status_code=409, detail=outcome.get("detail", "Could not update Claude settings."))
         try:
-            saved = load_config()
-            from services.config import save_config_updates
-
-            saved = save_config_updates(
-                {
-                    "launch_on_route": body.launch_on_route,
-                    "launch_scope": body.launch_scope,
-                    "auto_approve": body.auto_approve,
-                }
-            )
+            saved = save_config_updates(updates)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {
             "launch_on_route": saved["launch_on_route"],
             "launch_scope": saved["launch_scope"],
             "auto_approve": saved["auto_approve"],
+            "code_tool": saved["code_tool"],
+            "gemini_url": saved["gemini_url"],
+            "antigravity_path": saved["antigravity_path"],
             "permissions": outcome,
         }
 

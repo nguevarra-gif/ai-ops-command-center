@@ -6,9 +6,13 @@ by name and size only. Brief previews read ~/ai-ops/personal/briefs.
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
+
 from pathlib import Path
 
 from services.bootstrapper import template_for_spec
+from services.guard import evaluate
 from services.paths import briefs_dir, inbox_dir, is_inside, is_inside_work, prompts_dir
 
 PRESET_SPEC = {
@@ -112,6 +116,38 @@ def clean_processed_inbox() -> list[str]:
         path.unlink()
         removed.append(path.name)
     return removed
+
+
+def save_pasted_brief(text: str) -> dict:
+    """Save Gemini (or any) clipboard text into personal/briefs. Work text is refused."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Clipboard is empty.")
+    if len(text) > 200_000:
+        raise ValueError("Brief is too long.")
+    if evaluate(text)["block_copy"]:
+        raise ValueError("This clipboard text contains a work path and was not saved into personal briefs.")
+    root = briefs_dir()
+    if not root.is_dir():
+        root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink() or is_inside_work(root):
+        raise ValueError("refusing to write briefs inside the work directory")
+    title = ""
+    for line in text.splitlines():
+        cleaned = line.strip().lstrip("#").strip()
+        if cleaned:
+            title = cleaned
+            break
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").casefold()[:40] or "brief"
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"{slug}-{stamp}.md"
+    path = root / name
+    if path.exists() or path.is_symlink():
+        name = f"{slug}-{stamp}-2.md"
+        path = root / name
+    if path.is_symlink() or not is_inside(path, root) or is_inside_work(path):
+        raise ValueError("refusing to write this brief")
+    path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    return {"name": name, "bytes": path.stat().st_size}
 
 
 def read_preset(filename: str) -> str:

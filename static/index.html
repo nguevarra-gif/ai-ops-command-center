@@ -181,6 +181,7 @@
         <section id="panel-inbox" class="panel">
           <div class="row">
             <button class="primary" id="copy-intern" type="button">Copy Gemini Intern Prompt</button>
+            <button class="ghost" id="paste-brief" type="button">Paste brief from clipboard</button>
             <button class="ghost" id="clean-inbox" type="button">Clean Processed Inbox</button>
           </div>
           <div class="split">
@@ -241,6 +242,16 @@
               <option value="edits">Approve edits (recommended)</option>
               <option value="bypass">Approve everything, including terminal</option>
             </select>
+            <label for="set-code-tool">Code tool for work and multi-file edits</label>
+            <select id="set-code-tool">
+              <option value="claude">Employer Claude (VS Code)</option>
+              <option value="antigravity">Google Antigravity</option>
+            </select>
+            <label for="set-antigravity">Antigravity path (blank uses the default install)</label>
+            <input id="set-antigravity" type="text" placeholder="C:\Users\you\AppData\Local\Programs\Antigravity IDE\Antigravity IDE.exe">
+            <label for="set-gemini-url">Saved Gemini Gem URL (optional)</label>
+            <input id="set-gemini-url" type="text" placeholder="https://gemini.google.com/gem/…">
+            <p class="muted">Gemini and Grok ignore a prompt pasted into the address bar, so the full prompt is copied for you. After the page opens, paste with Ctrl+V. A saved Gem link opens that Gem instead of a blank chat.</p>
             <div class="row">
               <button class="primary" id="save-settings" type="button">Save settings</button>
             </div>
@@ -307,18 +318,22 @@
       return ok;
     }
     async function guardedCopy(value) {
-      const guard = await api("/api/guard/check", { method: "POST", body: JSON.stringify({ text: value }) });
-      if (guard.block_copy) {
-        setBanner("Copy blocked: work data detected in this personal prompt.", "bad");
-        return false;
+      const copied = await api("/api/clipboard", { method: "POST", body: JSON.stringify({ text: value }) });
+      if (!copied.ok) {
+        if (copied.guard && copied.guard.block_copy) {
+          setBanner(copied.detail, "bad");
+          return false;
+        }
+        const fallback = await writeClipboard(value);
+        setBanner(fallback ? "Prompt copied. Paste with Ctrl+V." : copied.detail, fallback ? "good" : "bad");
+        return fallback;
       }
-      if (guard.over_threshold) {
-        const proceed = window.confirm("Estimated " + guard.estimated_tokens + " tokens exceeds " + guard.threshold + ". Copy anyway?");
-        if (!proceed) return false;
+      if (copied.guard && copied.guard.over_threshold) {
+        setBanner(copied.detail + " Estimated tokens exceed " + copied.guard.threshold + ".", "warn");
+      } else {
+        setBanner(copied.detail, "good");
       }
-      const ok = await writeClipboard(value);
-      setBanner(ok ? "Copied." : "Clipboard was not available.", ok ? "good" : "bad");
-      return ok;
+      return true;
     }
 
     function showTab(name) {
@@ -505,6 +520,9 @@
       document.getElementById("set-launch").checked = data.launch_on_route;
       document.getElementById("set-scope").value = data.launch_scope;
       document.getElementById("set-approve").value = data.auto_approve;
+      document.getElementById("set-code-tool").value = data.code_tool;
+      document.getElementById("set-antigravity").value = data.antigravity_path || "";
+      document.getElementById("set-gemini-url").value = data.gemini_url || "";
       document.getElementById("launch-pill").textContent = data.launch_on_route ? "Auto-open on" : "Auto-open off";
     }
 
@@ -543,12 +561,16 @@
         pre.hidden = false;
         pre.textContent = route.text;
         if (!route.copy_allowed) {
-          setBanner("Personal copy blocked. Use the Claude route, or close the work project.", "bad");
+          setBanner((route.clipboard && route.clipboard.detail) || "Personal copy blocked. Use Claude or Antigravity, or close the work project.", "bad");
           return;
         }
-        if (route.needs_token_confirm && !window.confirm("Estimated tokens exceed the threshold. Copy anyway?")) return;
-        const ok = await writeClipboard(route.text);
-        setBanner((ok ? "Copied for " + route.label + ". " : "Clipboard unavailable. ") + (route.launch ? route.launch.detail : ""), ok ? "good" : "warn");
+        const copied = route.clipboard || { ok: false, detail: "Clipboard unavailable." };
+        let toast = copied.detail || "";
+        if (!copied.ok) {
+          const fallback = await writeClipboard(route.text);
+          if (fallback) toast = "Prompt copied. Paste with Ctrl+V.";
+        }
+        setBanner(toast + (route.launch && route.launch.detail ? " " + route.launch.detail : ""), copied.ok ? "good" : "warn");
       } catch (error) { setBanner(error.message, "bad"); }
     });
     document.getElementById("copy-gemini-preset").addEventListener("click", async () => {
@@ -562,8 +584,18 @@
     document.getElementById("copy-intern").addEventListener("click", async () => {
       const names = [...state.selectedInbox];
       const data = await api("/api/inbox/gemini-prompt", { method: "POST", body: JSON.stringify({ names: names.length ? names : null }) });
-      if (data.guard.block_copy) setBanner("Copy blocked: work data detected.", "bad");
-      else await guardedCopy(data.text);
+      await guardedCopy(data.text);
+    });
+    document.getElementById("paste-brief").addEventListener("click", async () => {
+      let text = "";
+      try {
+        if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText();
+      } catch (error) { text = ""; }
+      try {
+        const saved = await api("/api/briefs/paste", { method: "POST", body: JSON.stringify({ text }) });
+        setBanner("Saved " + saved.name + " into personal/briefs.", "good");
+        refreshBriefs();
+      } catch (error) { setBanner(error.message, "bad"); }
     });
     document.getElementById("clean-inbox").addEventListener("click", async () => {
       if (!window.confirm("Remove inbox files that already have a matching brief?")) return;
@@ -594,7 +626,10 @@
         const saved = await api("/api/settings", { method: "POST", body: JSON.stringify({
           launch_on_route: document.getElementById("set-launch").checked,
           launch_scope: document.getElementById("set-scope").value,
-          auto_approve: document.getElementById("set-approve").value
+          auto_approve: document.getElementById("set-approve").value,
+          code_tool: document.getElementById("set-code-tool").value,
+          antigravity_path: document.getElementById("set-antigravity").value,
+          gemini_url: document.getElementById("set-gemini-url").value
         }) });
         document.getElementById("launch-pill").textContent = saved.launch_on_route ? "Auto-open on" : "Auto-open off";
         setBanner(saved.permissions.detail, "good");

@@ -1,9 +1,10 @@
 """Pick one AI for a task and build a single prompt.
 
 The desk is the only window. Work repositories, work paths, and multi-file
-edits go to Employer Claude. Heavy documents go to the Gemini Compression
-Intern. Execution and synthesis go to personal Grok. Repository files are
-never read, and a work task is never packaged for Gemini or Grok.
+edits go to the configured code tool: Employer Claude or Google Antigravity.
+Heavy documents go to the Gemini Compression Intern. Execution and synthesis
+go to personal Grok. Repository files are never read, and a work task is
+never packaged for Gemini or Grok.
 """
 
 from __future__ import annotations
@@ -49,14 +50,26 @@ MULTI_FILE_PHRASES = ("multi-file", "multiple files", "multifile")
 
 LABELS = {
     "claude": "Employer Claude",
+    "antigravity": "Google Antigravity",
     "gemini": "Google AI Pro (Compression Intern)",
     "grok": "Personal Grok",
 }
+DESTINATIONS = ("claude", "antigravity", "gemini", "grok")
+CODE_DESTINATIONS = {"claude", "antigravity"}
 
 
 def _score(text: str, terms: tuple[str, ...]) -> int:
     folded = text.casefold()
     return sum(1 for term in terms if term in folded)
+
+
+def code_destination(task_text: str) -> str:
+    """Claude or Antigravity. Antigravity wins when named, or when settings say so."""
+    if "antigravity" in task_text.casefold():
+        return "antigravity"
+    if load_config()["code_tool"] == "antigravity":
+        return "antigravity"
+    return "claude"
 
 
 def decide(task_text: str, projects: list[dict] | None = None) -> dict:
@@ -90,19 +103,26 @@ def decide(task_text: str, projects: list[dict] | None = None) -> dict:
             reasons.append(f"the task names work repository {names}")
         if leaks:
             reasons.append("the task contains a work path")
-        steps.append("Chosen AI: Employer Claude because " + " and ".join(reasons) + ".")
+        destination = code_destination(task_text)
+        steps.append(
+            f"Chosen AI: {LABELS[destination]} because " + " and ".join(reasons) + "."
+        )
         steps.append("Gemini and Grok stay unused so work data is not copied into a personal prompt.")
-        steps.append("Stay in this window. Copy one Claude prompt. No other app window is opened.")
-        destination = "claude"
+        steps.append("The prompt is copied for that code tool. Repository files were not read.")
     elif multi_file:
-        steps.append("Chosen AI: Employer Claude because the task is a multi-file edit.")
+        destination = code_destination(task_text)
+        steps.append(f"Chosen AI: {LABELS[destination]} because the task is a multi-file edit.")
         steps.append("Document ingestion and Grok execution stay closed for this pass.")
-        steps.append("Stay in this window. Copy one Claude prompt. No other app window is opened.")
-        destination = "claude"
+        steps.append("The prompt is copied for that code tool. Repository files were not read.")
     else:
         ingest = _score(task_text, INGEST_TERMS)
         execute = _score(task_text, EXECUTE_TERMS)
-        if ingest > 0 and ingest >= execute:
+        if "antigravity" in task_text.casefold():
+            steps.append("Chosen AI: Google Antigravity because the task names it.")
+            steps.append("Gemini and Grok stay unused for this pass. Repository files were not read.")
+            steps.append("The prompt is copied for Antigravity.")
+            destination = "antigravity"
+        elif ingest > 0 and ingest >= execute:
             steps.append(
                 "Chosen AI: Google AI Pro (Compression Intern) because the task is document or research ingestion."
             )
@@ -117,7 +137,7 @@ def decide(task_text: str, projects: list[dict] | None = None) -> dict:
             steps.append("Claude and Gemini stay unused for this pass.")
             steps.append("Stay in this window. Copy one Grok prompt. No other app window is opened.")
             destination = "grok"
-    blocked = [name for name in ("claude", "gemini", "grok") if name != destination]
+    blocked = [name for name in DESTINATIONS if name != destination]
     return {
         "destination": destination,
         "label": LABELS[destination],
@@ -134,7 +154,7 @@ def _project_lines(projects: list[dict], destination: str) -> list[str]:
     lines = []
     for project in projects:
         role = "primary" if project.get("focused") else "also open"
-        if destination == "claude" or project.get("lane") != "work":
+        if destination in CODE_DESTINATIONS or project.get("lane") != "work":
             lines.append(
                 f"- {project['name']} [{project['lane']}, {role}] path: {project['path']}"
             )
@@ -198,7 +218,7 @@ def route_task(
     work_paths = [project["path"] for project in projects if project.get("lane") == "work"]
     keywords = list(load_config()["work_leak_keywords"]) + work_paths
     guard = evaluate(text, keywords=keywords)
-    personal_destination = decision["destination"] in {"gemini", "grok"}
+    personal_destination = decision["destination"] not in CODE_DESTINATIONS
     work_open = any(project.get("lane") == "work" for project in decision["open_projects"])
     copy_allowed = not (personal_destination and (guard["block_copy"] or work_open))
     return {
