@@ -1,0 +1,298 @@
+"""FastAPI application. Every route stays on 127.0.0.1 and ignores ~/ai-ops/work."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field, field_validator
+
+from services.alerts import DoorbellPayload, alert_by_id, append_alert, read_alerts
+from services.bootstrapper import doorbell_script, ensure_directories, health_report, install_missing
+from services.config import LAUNCH_SCOPES, AUTO_APPROVE_MODES, load_config
+from services.files import clean_processed_inbox, list_briefs, list_inbox, read_brief, read_preset
+from services.guard import evaluate
+from services.launcher import launch_for_route
+from services.permissions import sync_claude_permissions
+from services.projects import add_project, close_project, list_public, open_project, remove_project
+from services.router import route_task
+from services.runner import list_scripts, run_script
+from services.studio import compile_prompt, gemini_intern_prompt, grok_delta_prompt
+from services.watcher import DirectoryWatcher
+
+LOGGER = logging.getLogger("aiops")
+INDEX = Path(__file__).resolve().parent.parent / "static" / "index.html"
+
+
+class CompileBody(BaseModel):
+    goal: str
+    why: str
+    avoid: str
+    done_list: list[str]
+    batch: list[str] = Field(default_factory=list)
+    source_brief: str = ""
+
+
+class GuardBody(BaseModel):
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _limit(cls, value: str) -> str:
+        if len(value) > 2_000_000:
+            raise ValueError("text is too long")
+        return value
+
+
+class NamesBody(BaseModel):
+    names: list[str] | None = None
+
+
+class AlertBody(BaseModel):
+    id: int = Field(ge=0)
+
+
+class ScriptBody(BaseModel):
+    name: str
+    timeout: float = 120
+
+
+class ProjectBody(BaseModel):
+    name: str
+    path: str
+    lane: str | None = None
+
+
+class SettingsBody(BaseModel):
+    launch_on_route: bool
+    launch_scope: str
+    auto_approve: str
+
+
+def _call(func, *args, **kwargs):
+    try:
+        return func(*args, **kwargs)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def create_app() -> FastAPI:
+    watcher = DirectoryWatcher()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        ensure_directories()
+        try:
+            watcher.start()
+        except Exception:
+            LOGGER.exception("folder watcher failed to start")
+        app.state.watcher = watcher
+        yield
+        watcher.stop()
+
+    app = FastAPI(
+        title="AI-Ops Command Center",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(INDEX, media_type="text/html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/favicon.ico")
+    def favicon() -> Response:
+        return Response(status_code=204)
+
+    @app.get("/api/health")
+    def health(request: Request) -> dict:
+        report = health_report()
+        current = getattr(request.app.state, "watcher", None)
+        report["watcher_running"] = bool(current and current.running)
+        report["watcher_generation"] = current.snapshot() if current else 0
+        return report
+
+    @app.post("/api/bootstrap/install")
+    def bootstrap_install() -> dict:
+        outcome = install_missing()
+        outcome["health"] = health_report()
+        return outcome
+
+    @app.get("/api/bootstrap/doorbell")
+    def bootstrap_doorbell() -> dict:
+        text = doorbell_script()
+        return {"filename": "doorbell.js", "text": text, "guard": evaluate(text)}
+
+    @app.post("/api/studio/compile")
+    def studio_compile(body: CompileBody) -> dict:
+        text = _call(
+            compile_prompt,
+            goal=body.goal,
+            why=body.why,
+            avoid=body.avoid,
+            done_list=body.done_list,
+            batch=body.batch,
+            source_brief=body.source_brief,
+        )
+        return {"text": text, "guard": evaluate(text)}
+
+    @app.post("/api/guard/check")
+    def guard_check(body: GuardBody) -> dict:
+        return evaluate(body.text)
+
+    @app.get("/api/prompts/{filename}")
+    def prompt_preset(filename: str) -> dict:
+        text = _call(read_preset, filename)
+        return {"filename": filename, "text": text, "guard": evaluate(text)}
+
+    @app.get("/api/inbox")
+    def inbox() -> dict:
+        return {"files": list_inbox()}
+
+    @app.get("/api/briefs")
+    def briefs() -> dict:
+        return {"files": list_briefs()}
+
+    @app.get("/api/briefs/preview")
+    def brief_preview(name: str) -> dict:
+        text = _call(read_brief, name)
+        return {"name": name, "text": text, "guard": evaluate(text)}
+
+    @app.post("/api/inbox/gemini-prompt")
+    def inbox_prompt(body: NamesBody) -> dict:
+        text = _call(gemini_intern_prompt, body.names)
+        return {"text": text, "guard": evaluate(text)}
+
+    @app.post("/api/inbox/clean")
+    def inbox_clean() -> dict:
+        removed = clean_processed_inbox()
+        return {"removed": removed, "files": list_inbox()}
+
+    @app.get("/api/alerts")
+    def alerts() -> dict:
+        return {"alerts": read_alerts()}
+
+    @app.post("/api/alerts/grok-prompt")
+    def alert_prompt(body: AlertBody) -> dict:
+        alert = _call(alert_by_id, body.id)
+        text = grok_delta_prompt(alert)
+        return {"text": text, "guard": evaluate(text)}
+
+    @app.post("/webhook/doorbell")
+    def doorbell(payload: DoorbellPayload) -> dict:
+        record = payload.record()
+        try:
+            append_alert(record)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"status": "appended"}
+
+    @app.get("/api/scripts")
+    def scripts() -> dict:
+        return {"scripts": list_scripts()}
+
+    @app.post("/api/scripts/run")
+    def scripts_run(body: ScriptBody) -> dict:
+        return _call(run_script, body.name, body.timeout)
+
+    @app.get("/api/projects")
+    def projects() -> dict:
+        try:
+            return {"projects": list_public()}
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/projects")
+    def project_add(body: ProjectBody) -> dict:
+        project = _call(add_project, body.name, body.path, body.lane)
+        return {"project": project, "projects": list_public()}
+
+    @app.post("/api/projects/{project_id}/open")
+    def project_open(project_id: str) -> dict:
+        project = _call(open_project, project_id)
+        return {"project": project, "projects": list_public()}
+
+    @app.post("/api/projects/{project_id}/close")
+    def project_close(project_id: str) -> dict:
+        project = _call(close_project, project_id)
+        return {"project": project, "projects": list_public()}
+
+    @app.delete("/api/projects/{project_id}")
+    def project_delete(project_id: str) -> dict:
+        project = _call(remove_project, project_id)
+        return {"project": project, "projects": list_public()}
+
+    @app.post("/api/route")
+    def route(body: CompileBody) -> dict:
+        result = _call(
+            route_task,
+            goal=body.goal,
+            why=body.why,
+            avoid=body.avoid,
+            done_list=body.done_list,
+            batch=body.batch,
+            source_brief=body.source_brief,
+        )
+        prefs = load_config()
+        try:
+            result["launch"] = launch_for_route(
+                result["destination"],
+                result["open_projects"],
+                enabled=bool(prefs["launch_on_route"]),
+                scope=str(prefs["launch_scope"]),
+            )
+        except Exception as exc:
+            result["launch"] = {"launched": False, "target": None, "detail": str(exc)}
+        return result
+
+    @app.get("/api/settings")
+    def settings_get() -> dict:
+        current = load_config()
+        return {
+            "launch_on_route": current["launch_on_route"],
+            "launch_scope": current["launch_scope"],
+            "auto_approve": current["auto_approve"],
+            "launch_scopes": list(LAUNCH_SCOPES),
+            "auto_approve_modes": list(AUTO_APPROVE_MODES),
+        }
+
+    @app.post("/api/settings")
+    def settings_set(body: SettingsBody) -> dict:
+        if body.launch_scope not in LAUNCH_SCOPES:
+            raise HTTPException(status_code=400, detail="Launch scope must be focused or all.")
+        if body.auto_approve not in AUTO_APPROVE_MODES:
+            raise HTTPException(status_code=400, detail="Auto-approve must be off, edits, or bypass.")
+        outcome = sync_claude_permissions(body.auto_approve)
+        if not outcome.get("ok"):
+            raise HTTPException(status_code=409, detail=outcome.get("detail", "Could not update Claude settings."))
+        try:
+            saved = load_config()
+            from services.config import save_config_updates
+
+            saved = save_config_updates(
+                {
+                    "launch_on_route": body.launch_on_route,
+                    "launch_scope": body.launch_scope,
+                    "auto_approve": body.auto_approve,
+                }
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "launch_on_route": saved["launch_on_route"],
+            "launch_scope": saved["launch_scope"],
+            "auto_approve": saved["auto_approve"],
+            "permissions": outcome,
+        }
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def home(monkeypatch, tmp_path: Path) -> Path:
+    root = tmp_path / "home"
+    root.mkdir()
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+    return root
+
+
+@pytest.fixture
+def client(home: Path):
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+@pytest.fixture(autouse=True)
+def block_external_apps(monkeypatch):
+    """Tests must not open VS Code, a browser, or any network service."""
+    calls = {"popen": [], "browser": []}
+
+    def popen(command):
+        calls["popen"].append((list(command), {}))
+
+    def browser(url, new=0, autoraise=True):
+        calls["browser"].append(url)
+        return True
+
+    monkeypatch.setattr("services.launcher._popen", popen)
+    monkeypatch.setattr("services.launcher.webbrowser.open", browser)
+    return calls

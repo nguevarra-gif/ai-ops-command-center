@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>AI-Ops Command Center</title>
+  <style>
+    :root {
+      --bg: #14110e;
+      --raise: #1e1a16;
+      --sunken: #0e0c0a;
+      --line: #3d342b;
+      --text: #f6f1e8;
+      --muted: #b7ab9c;
+      --copper: #e3a45c;
+      --lime: #c6ef63;
+      --amber: #ffc14d;
+      --red: #ff6b4a;
+      --teal: #8fd0c6;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background:
+        radial-gradient(1000px 420px at 10% -10%, rgba(227, 164, 92, 0.16), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    #app { min-height: 100%; display: grid; grid-template-rows: auto auto 1fr; }
+    header {
+      display: flex; justify-content: space-between; gap: 16px; align-items: center;
+      padding: 14px 18px; border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; gap: 12px; align-items: center; }
+    .mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(160deg, var(--copper), #8a5a28);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.25);
+    }
+    h1 { margin: 0; font-family: Georgia, "Iowan Old Style", Palatino, serif; font-size: 22px; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 12px; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--muted); font-size: 12px; }
+    #tray { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line); overflow: auto; }
+    .tab, .ghost, .primary, .danger {
+      border-radius: 10px; border: 1px solid var(--line); background: var(--raise); padding: 7px 10px;
+    }
+    .tab.selected { border-color: var(--copper); color: var(--copper); }
+    .tab small, .muted { color: var(--muted); }
+    .primary { background: var(--copper); color: #2a1c0d; border-color: transparent; font-weight: 650; }
+    .danger { border-color: var(--red); color: var(--red); background: transparent; }
+    .layout { display: grid; grid-template-columns: 210px 1fr; min-height: 0; }
+    nav { padding: 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+    nav button { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 10px; color: var(--muted); }
+    nav button.active { background: var(--raise); color: var(--text); }
+    main { padding: 16px 18px 28px; overflow: auto; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+    textarea, input[type="text"], select {
+      width: 100%; background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+    }
+    textarea { min-height: 78px; resize: vertical; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    pre, .card {
+      background: var(--sunken); border: 1px solid var(--line); border-radius: 12px; padding: 12px; white-space: pre-wrap;
+    }
+    .card { white-space: normal; }
+    .badge { border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+    .badge.green { background: rgba(198, 239, 99, .16); color: var(--lime); }
+    .badge.amber { background: rgba(255, 193, 77, .16); color: var(--amber); }
+    .banner { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; }
+    .banner.bad { background: rgba(255, 107, 74, .15); }
+    .banner.good { background: rgba(198, 239, 99, .12); }
+    .banner.warn { background: rgba(255, 193, 77, .14); }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    ul { margin: 8px 0; padding-left: 18px; }
+    .file { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    @media (max-width: 860px) {
+      .layout, .grid, .split { grid-template-columns: 1fr; }
+      nav { flex-direction: row; overflow: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <div>
+          <h1>AI-Ops Command Center</h1>
+          <div class="sub">One window for every prompt. Work files stay unread.</div>
+        </div>
+      </div>
+      <div class="pills">
+        <span class="pill" id="bind">127.0.0.1</span>
+        <span class="pill">No API key</span>
+        <span class="pill" id="launch-pill">Launch off</span>
+      </div>
+    </header>
+    <div id="tray">
+      <strong>Open</strong>
+      <span id="open-projects"></span>
+      <button class="ghost" id="show-add" type="button">Add project</button>
+    </div>
+    <div class="layout">
+      <nav>
+        <button type="button" data-tab="studio" class="active">Prompt Studio</button>
+        <button type="button" data-tab="inbox">Inbox &amp; Briefs</button>
+        <button type="button" data-tab="alerts">Doorbell <span id="unread"></span></button>
+        <button type="button" data-tab="scripts">Scripts</button>
+        <button type="button" data-tab="health">Bootstrap</button>
+        <button type="button" data-tab="settings">Settings</button>
+      </nav>
+      <main>
+        <div id="banner" class="banner" hidden></div>
+
+        <section id="panel-studio" class="panel active">
+          <div id="add-box" class="card" hidden>
+            <strong>Add a repository</strong>
+            <p class="muted">It opens as a tab here. Turning on automatic launch reuses one VS Code window for Claude, or one browser tab for Gemini or Grok.</p>
+            <label for="project-name">Name</label>
+            <input id="project-name" type="text" placeholder="billing-api">
+            <label for="project-path">Path</label>
+            <input id="project-path" type="text" placeholder="~/ai-ops/work/billing-api">
+            <label for="project-lane">Lane</label>
+            <select id="project-lane">
+              <option value="personal">Personal — Gemini or Grok</option>
+              <option value="work">Work — Employer Claude only</option>
+            </select>
+            <div class="row">
+              <button class="primary" id="add-project" type="button">Add and open</button>
+              <button class="ghost" id="hide-add" type="button">Close</button>
+            </div>
+            <div id="saved-projects"></div>
+          </div>
+          <div class="grid">
+            <div>
+              <label for="goal">Goal</label>
+              <textarea id="goal"></textarea>
+              <label for="why">Why / Context</label>
+              <textarea id="why"></textarea>
+              <label for="avoid">Avoid</label>
+              <textarea id="avoid"></textarea>
+            </div>
+            <div>
+              <label>Done List (3–5)</label>
+              <div id="done-list"></div>
+              <div class="row">
+                <button class="ghost" id="add-done" type="button">Add check</button>
+              </div>
+              <label for="batch-input">Batch edit queue</label>
+              <div class="row">
+                <input id="batch-input" type="text" placeholder="One tweak, then Add">
+                <button class="ghost" id="add-batch" type="button">Add</button>
+              </div>
+              <ul id="batch-list"></ul>
+              <label for="source-brief">Source brief</label>
+              <textarea id="source-brief"></textarea>
+            </div>
+          </div>
+          <div class="row">
+            <button class="primary" id="compile" type="button">Compile &amp; Copy Batched Prompt</button>
+            <button class="ghost" id="copy-gemini-preset" type="button">Copy gemini-intern-gem.md</button>
+            <button class="ghost" id="copy-grok-preset" type="button">Copy grok-pool-shield.md</button>
+          </div>
+          <div id="route-card" class="card" hidden>
+            <strong id="route-label"></strong>
+            <ol id="route-steps"></ol>
+            <p id="route-launch" class="muted"></p>
+            <p id="route-guard"></p>
+          </div>
+          <pre id="compiled" hidden></pre>
+        </section>
+
+        <section id="panel-inbox" class="panel">
+          <div class="row">
+            <button class="primary" id="copy-intern" type="button">Copy Gemini Intern Prompt</button>
+            <button class="ghost" id="clean-inbox" type="button">Clean Processed Inbox</button>
+          </div>
+          <div class="split">
+            <div>
+              <h2>Inbox</h2>
+              <div id="inbox-list"></div>
+            </div>
+            <div>
+              <h2>Briefs</h2>
+              <div id="brief-list"></div>
+              <pre id="brief-preview">Select a brief.</pre>
+              <div class="row">
+                <button class="ghost" id="load-brief" type="button">Load into Prompt Studio</button>
+                <button class="ghost" id="copy-brief" type="button">Copy Brief</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-alerts" class="panel">
+          <p class="muted">POST <span id="hook-url">http://127.0.0.1:8765/webhook/doorbell</span></p>
+          <div id="alert-feed"></div>
+        </section>
+
+        <section id="panel-scripts" class="panel">
+          <div id="script-list"></div>
+          <p id="script-exit"></p>
+          <pre id="script-out">Run a script from ~/ai-ops/personal/scripts.</pre>
+        </section>
+
+        <section id="panel-health" class="panel">
+          <div class="card" id="work-card"></div>
+          <div id="health-files"></div>
+          <div class="row">
+            <button class="primary" id="install" type="button">Install / Repair Missing Files</button>
+            <button class="ghost" id="copy-doorbell" type="button">Copy doorbell.js</button>
+          </div>
+          <pre id="install-log" hidden></pre>
+        </section>
+
+        <section id="panel-settings" class="panel">
+          <div class="card">
+            <strong>Automatic open</strong>
+            <p class="muted">On routes, open only the tool that was chosen. VS Code is reused with <code>--reuse-window</code>. Gemini and Grok open as one browser tab, and the prompt is copied here instead of being placed in the URL. Turn this off to stay in this window only.</p>
+            <label><input id="set-launch" type="checkbox"> Open the tool when routing</label>
+            <label for="set-scope">What to open in VS Code</label>
+            <select id="set-scope">
+              <option value="focused">Selected project only</option>
+              <option value="all">All open projects, one VS Code window</option>
+            </select>
+          </div>
+          <div class="card">
+            <strong>Claude auto-approve</strong>
+            <p class="muted">Approve edits is the default I recommend: Claude Code can edit without asking, and terminal commands still ask. Approve everything is the wider bypass and stays off unless you choose it. Off restores the permission mode this app changed. Other settings and hooks are kept. Invalid settings.json is not rewritten.</p>
+            <label for="set-approve">Permission mode</label>
+            <select id="set-approve">
+              <option value="off">Off — ask as usual</option>
+              <option value="edits">Approve edits (recommended)</option>
+              <option value="bypass">Approve everything, including terminal</option>
+            </select>
+            <div class="row">
+              <button class="primary" id="save-settings" type="button">Save settings</button>
+            </div>
+            <p class="muted">No API key is required. Testing does not call Gemini, and the key in a local .env file is not read.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script>
+    const state = {
+      tab: "studio",
+      done: ["", "", ""],
+      batch: [],
+      projects: [],
+      inbox: [],
+      selectedInbox: new Set(),
+      brief: "",
+      briefName: "",
+      alerts: [],
+      read: new Set(JSON.parse(localStorage.getItem("ai-ops-read-alerts") || "[]")),
+      lastProjects: ""
+    };
+
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([key, value]) => {
+        if (key === "class") node.className = value;
+        else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
+        else if (value != null) node.setAttribute(key, String(value));
+      });
+      (children || []).forEach((child) => node.append(child));
+      return node;
+    }
+    function text(value) { return document.createTextNode(value == null ? "" : String(value)); }
+    function setBanner(message, kind) {
+      const banner = document.getElementById("banner");
+      banner.hidden = !message;
+      banner.className = "banner " + (kind || "");
+      banner.textContent = message || "";
+    }
+    async function api(path, options) {
+      const response = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}));
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail || response.statusText);
+      return body;
+    }
+    async function writeClipboard(value) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(value);
+          return true;
+        }
+      } catch (error) { /* fall through */ }
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    }
+    async function guardedCopy(value) {
+      const guard = await api("/api/guard/check", { method: "POST", body: JSON.stringify({ text: value }) });
+      if (guard.block_copy) {
+        setBanner("Copy blocked: work data detected in this personal prompt.", "bad");
+        return false;
+      }
+      if (guard.over_threshold) {
+        const proceed = window.confirm("Estimated " + guard.estimated_tokens + " tokens exceeds " + guard.threshold + ". Copy anyway?");
+        if (!proceed) return false;
+      }
+      const ok = await writeClipboard(value);
+      setBanner(ok ? "Copied." : "Clipboard was not available.", ok ? "good" : "bad");
+      return ok;
+    }
+
+    function showTab(name) {
+      state.tab = name;
+      document.querySelectorAll("nav button").forEach((button) => button.classList.toggle("active", button.dataset.tab === name));
+      document.querySelectorAll(".panel").forEach((panel) => panel.classList.toggle("active", panel.id === "panel-" + name));
+      if (name === "inbox") { refreshInbox(); refreshBriefs(); }
+      if (name === "alerts") refreshAlerts();
+      if (name === "scripts") refreshScripts();
+      if (name === "health") refreshHealth();
+      if (name === "settings") refreshSettings();
+    }
+
+    function renderDone() {
+      const host = document.getElementById("done-list");
+      host.replaceChildren();
+      state.done.forEach((value, index) => {
+        const input = el("input", { type: "text", value });
+        input.addEventListener("input", () => { state.done[index] = input.value; });
+        const row = el("div", { class: "row" }, [input]);
+        if (state.done.length > 3) {
+          row.append(el("button", { class: "ghost", type: "button", onclick: () => { state.done.splice(index, 1); renderDone(); } }, [text("Remove")]));
+        }
+        host.append(row);
+      });
+      document.getElementById("add-done").disabled = state.done.length >= 5;
+    }
+    function renderBatch() {
+      const list = document.getElementById("batch-list");
+      list.replaceChildren();
+      state.batch.forEach((item, index) => {
+        list.append(el("li", {}, [
+          text(item + " "),
+          el("button", { class: "ghost", type: "button", onclick: () => { state.batch.splice(index, 1); renderBatch(); } }, [text("Remove")])
+        ]));
+      });
+    }
+    function studioPayload() {
+      return {
+        goal: document.getElementById("goal").value,
+        why: document.getElementById("why").value,
+        avoid: document.getElementById("avoid").value,
+        done_list: state.done,
+        batch: state.batch,
+        source_brief: document.getElementById("source-brief").value
+      };
+    }
+    function renderProjects() {
+      const host = document.getElementById("open-projects");
+      host.replaceChildren();
+      const saved = document.getElementById("saved-projects");
+      saved.replaceChildren();
+      state.projects.forEach((project) => {
+        if (project.open) {
+          const tab = el("button", {
+            class: "tab" + (project.focused ? " selected" : ""),
+            type: "button",
+            onclick: () => selectProject(project.id)
+          }, [text(project.name + " "), el("small", {}, [text(project.lane)])]);
+          tab.append(el("span", { onclick: (event) => { event.stopPropagation(); closeProject(project.id); } }, [text(" ×")]));
+          host.append(tab);
+        }
+        saved.append(el("div", { class: "file" }, [
+          text(project.name + " · " + project.lane + " · " + project.path + (project.exists ? "" : " (missing)")),
+          el("span", {}, [
+            el("button", { class: "ghost", type: "button", onclick: () => selectProject(project.id) }, [text(project.open ? "Select" : "Open")]),
+            text(" "),
+            el("button", { class: "danger", type: "button", onclick: () => removeProject(project.id) }, [text("Remove")])
+          ])
+        ]));
+      });
+    }
+    async function refreshProjects() {
+      const data = await api("/api/projects");
+      const serial = JSON.stringify(data.projects);
+      state.projects = data.projects;
+      if (serial !== state.lastProjects) {
+        state.lastProjects = serial;
+        renderProjects();
+      }
+    }
+    async function selectProject(id) { await api("/api/projects/" + id + "/open", { method: "POST", body: "{}" }); state.lastProjects = ""; refreshProjects(); }
+    async function closeProject(id) { await api("/api/projects/" + id + "/close", { method: "POST", body: "{}" }); state.lastProjects = ""; refreshProjects(); }
+    async function removeProject(id) { await api("/api/projects/" + id, { method: "DELETE" }); state.lastProjects = ""; refreshProjects(); }
+
+    async function refreshInbox() {
+      const data = await api("/api/inbox");
+      state.inbox = data.files;
+      const host = document.getElementById("inbox-list");
+      host.replaceChildren();
+      if (!data.files.length) host.append(text("Inbox is empty."));
+      data.files.forEach((file) => {
+        const box = el("input", { type: "checkbox" });
+        box.checked = state.selectedInbox.has(file.name);
+        box.addEventListener("change", () => {
+          if (box.checked) state.selectedInbox.add(file.name);
+          else state.selectedInbox.delete(file.name);
+        });
+        host.append(el("div", { class: "file" }, [
+          el("label", {}, [box, text(" " + file.name)]),
+          text(file.size_bytes + " B · ~" + Math.round(file.estimated_tokens) + " tokens")
+        ]));
+      });
+    }
+    async function refreshBriefs() {
+      const data = await api("/api/briefs");
+      const host = document.getElementById("brief-list");
+      host.replaceChildren();
+      if (!data.files.length) host.append(text("No briefs yet."));
+      data.files.forEach((file) => {
+        host.append(el("div", { class: "file" }, [
+          el("button", { class: "ghost", type: "button", onclick: () => previewBrief(file.name) }, [text(file.name)]),
+          text(file.size_bytes + " B")
+        ]));
+      });
+    }
+    async function previewBrief(name) {
+      const data = await api("/api/briefs/preview?name=" + encodeURIComponent(name));
+      state.brief = data.text;
+      state.briefName = name;
+      document.getElementById("brief-preview").textContent = data.text;
+    }
+    async function refreshAlerts() {
+      const data = await api("/api/alerts");
+      state.alerts = data.alerts;
+      const unread = data.alerts.filter((alert) => !state.read.has(String(alert.id))).length;
+      document.getElementById("unread").textContent = unread ? "(" + unread + ")" : "";
+      const host = document.getElementById("alert-feed");
+      host.replaceChildren();
+      if (!data.alerts.length) host.append(text("No doorbell alerts yet."));
+      data.alerts.forEach((alert) => {
+        const seen = state.read.has(String(alert.id));
+        host.append(el("article", { class: "card" }, [
+          el("strong", {}, [text((seen ? "" : "New · ") + alert.url)]),
+          el("p", {}, [text(alert.detected_at + " · " + alert.selector)]),
+          el("p", {}, [text(alert.preview)]),
+          el("button", { class: "ghost", type: "button", onclick: () => copyDelta(alert.id) }, [text("Copy Grok Delta Prompt")])
+        ]));
+      });
+    }
+    async function copyDelta(id) {
+      const data = await api("/api/alerts/grok-prompt", { method: "POST", body: JSON.stringify({ id }) });
+      state.read.add(String(id));
+      localStorage.setItem("ai-ops-read-alerts", JSON.stringify([...state.read]));
+      if (!data.guard.block_copy) await guardedCopy(data.text);
+      else setBanner("Copy blocked: work data detected in this alert prompt.", "bad");
+      refreshAlerts();
+    }
+    async function refreshScripts() {
+      const data = await api("/api/scripts");
+      const host = document.getElementById("script-list");
+      host.replaceChildren();
+      if (!data.scripts.length) host.append(text("No scripts yet. Place .py files in ~/ai-ops/personal/scripts."));
+      data.scripts.forEach((script) => {
+        host.append(el("div", { class: "file" }, [
+          text(script.name),
+          el("button", { class: "primary", type: "button", onclick: () => runScript(script.name) }, [text("Run")])
+        ]));
+      });
+    }
+    async function runScript(name) {
+      const data = await api("/api/scripts/run", { method: "POST", body: JSON.stringify({ name }) });
+      const exit = data.timed_out ? "Timed out (no exit code)" : "Exit code " + data.exit_code;
+      document.getElementById("script-exit").textContent = exit;
+      const note = data.stdout_trimmed ? "\n[stdout trimmed to head 15 + tail 40]\n" : "\n";
+      document.getElementById("script-out").textContent = exit + note + data.stdout + (data.stderr ? "\n[stderr]\n" + data.stderr : "");
+    }
+    async function refreshHealth() {
+      const data = await api("/api/health");
+      document.getElementById("bind").textContent = data.host + ":" + data.port;
+      document.getElementById("hook-url").textContent = "http://" + data.host + ":" + data.port + data.webhook_path;
+      document.getElementById("work-card").textContent = data.work.path + (data.work.exists ? " exists. " : " is missing. ") + "Contents are not read.";
+      const host = document.getElementById("health-files");
+      host.replaceChildren();
+      data.files.forEach((file) => {
+        host.append(el("div", { class: "file" }, [
+          text(file.label + " · " + file.path + " · " + file.state),
+          el("span", { class: "badge " + file.badge }, [text(file.badge === "green" ? "OK" : "Needs attention")])
+        ]));
+      });
+    }
+    async function refreshSettings() {
+      const data = await api("/api/settings");
+      document.getElementById("set-launch").checked = data.launch_on_route;
+      document.getElementById("set-scope").value = data.launch_scope;
+      document.getElementById("set-approve").value = data.auto_approve;
+      document.getElementById("launch-pill").textContent = data.launch_on_route ? "Auto-open on" : "Auto-open off";
+    }
+
+    document.querySelectorAll("nav button").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab)));
+    document.getElementById("show-add").addEventListener("click", () => { document.getElementById("add-box").hidden = false; });
+    document.getElementById("hide-add").addEventListener("click", () => { document.getElementById("add-box").hidden = true; });
+    document.getElementById("add-done").addEventListener("click", () => { if (state.done.length < 5) { state.done.push(""); renderDone(); } });
+    document.getElementById("add-batch").addEventListener("click", () => {
+      const input = document.getElementById("batch-input");
+      if (input.value.trim()) { state.batch.push(input.value.trim()); input.value = ""; renderBatch(); }
+    });
+    document.getElementById("add-project").addEventListener("click", async () => {
+      try {
+        await api("/api/projects", { method: "POST", body: JSON.stringify({
+          name: document.getElementById("project-name").value,
+          path: document.getElementById("project-path").value,
+          lane: document.getElementById("project-lane").value
+        }) });
+        state.lastProjects = "";
+        await refreshProjects();
+        setBanner("Project opened in this window.", "good");
+      } catch (error) { setBanner(error.message, "bad"); }
+    });
+    document.getElementById("compile").addEventListener("click", async () => {
+      try {
+        const route = await api("/api/route", { method: "POST", body: JSON.stringify(studioPayload()) });
+        document.getElementById("route-card").hidden = false;
+        document.getElementById("route-label").textContent = route.label;
+        const steps = document.getElementById("route-steps");
+        steps.replaceChildren();
+        route.steps.forEach((step) => steps.append(el("li", {}, [text(step)])));
+        document.getElementById("route-launch").textContent = route.launch ? route.launch.detail : "";
+        const guard = route.guard;
+        document.getElementById("route-guard").textContent = "Estimated tokens " + guard.estimated_tokens + " / " + guard.threshold + (guard.leaks.length ? " · work markers: " + guard.leaks.join(", ") : "");
+        const pre = document.getElementById("compiled");
+        pre.hidden = false;
+        pre.textContent = route.text;
+        if (!route.copy_allowed) {
+          setBanner("Personal copy blocked. Use the Claude route, or close the work project.", "bad");
+          return;
+        }
+        if (route.needs_token_confirm && !window.confirm("Estimated tokens exceed the threshold. Copy anyway?")) return;
+        const ok = await writeClipboard(route.text);
+        setBanner((ok ? "Copied for " + route.label + ". " : "Clipboard unavailable. ") + (route.launch ? route.launch.detail : ""), ok ? "good" : "warn");
+      } catch (error) { setBanner(error.message, "bad"); }
+    });
+    document.getElementById("copy-gemini-preset").addEventListener("click", async () => {
+      const data = await api("/api/prompts/gemini-intern-gem.md");
+      await guardedCopy(data.text);
+    });
+    document.getElementById("copy-grok-preset").addEventListener("click", async () => {
+      const data = await api("/api/prompts/grok-pool-shield.md");
+      await guardedCopy(data.text);
+    });
+    document.getElementById("copy-intern").addEventListener("click", async () => {
+      const names = [...state.selectedInbox];
+      const data = await api("/api/inbox/gemini-prompt", { method: "POST", body: JSON.stringify({ names: names.length ? names : null }) });
+      if (data.guard.block_copy) setBanner("Copy blocked: work data detected.", "bad");
+      else await guardedCopy(data.text);
+    });
+    document.getElementById("clean-inbox").addEventListener("click", async () => {
+      if (!window.confirm("Remove inbox files that already have a matching brief?")) return;
+      const data = await api("/api/inbox/clean", { method: "POST", body: "{}" });
+      setBanner(data.removed.length ? "Removed " + data.removed.join(", ") : "Nothing matched a brief.", "good");
+      refreshInbox();
+    });
+    document.getElementById("load-brief").addEventListener("click", () => {
+      if (!state.brief) return;
+      document.getElementById("source-brief").value = state.brief;
+      showTab("studio");
+      setBanner("Brief loaded into Prompt Studio.", "good");
+    });
+    document.getElementById("copy-brief").addEventListener("click", async () => { if (state.brief) await guardedCopy(state.brief); });
+    document.getElementById("install").addEventListener("click", async () => {
+      const data = await api("/api/bootstrap/install", { method: "POST", body: "{}" });
+      const log = document.getElementById("install-log");
+      log.hidden = false;
+      log.textContent = data.results.map((item) => item.path + " — " + item.action + " — " + item.detail).join("\n");
+      refreshHealth();
+    });
+    document.getElementById("copy-doorbell").addEventListener("click", async () => {
+      const data = await api("/api/bootstrap/doorbell");
+      await guardedCopy(data.text);
+    });
+    document.getElementById("save-settings").addEventListener("click", async () => {
+      try {
+        const saved = await api("/api/settings", { method: "POST", body: JSON.stringify({
+          launch_on_route: document.getElementById("set-launch").checked,
+          launch_scope: document.getElementById("set-scope").value,
+          auto_approve: document.getElementById("set-approve").value
+        }) });
+        document.getElementById("launch-pill").textContent = saved.launch_on_route ? "Auto-open on" : "Auto-open off";
+        setBanner(saved.permissions.detail, "good");
+      } catch (error) { setBanner(error.message, "bad"); }
+    });
+
+    renderDone();
+    refreshProjects().catch((error) => setBanner(error.message, "bad"));
+    refreshHealth().catch(() => {});
+    refreshSettings().catch(() => {});
+    refreshAlerts().catch(() => {});
+    setInterval(() => {
+      refreshProjects().catch(() => {});
+      refreshAlerts().catch(() => {});
+      if (state.tab === "inbox") { refreshInbox().catch(() => {}); refreshBriefs().catch(() => {}); }
+      if (state.tab === "scripts") refreshScripts().catch(() => {});
+      if (state.tab === "health") refreshHealth().catch(() => {});
+    }, 2000);
+  </script>
+</body>
+</html>
