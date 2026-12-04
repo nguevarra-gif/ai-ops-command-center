@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from services.launcher import GEMINI_URL, GROK_URL
+from services.launcher import GEMINI_URL
 from services.permissions import sync_claude_permissions
 
 
@@ -69,7 +69,10 @@ def test_projects_open_together_and_route_without_reading_files(client, home, bl
     block_external_apps["browser"].clear()
     grok = client.post("/api/route", json=_task("implement the script and fix the bug")).json()
     assert grok["destination"] == "grok"
-    assert grok["launch"]["url"] == GROK_URL
+    assert grok["launch"]["mechanism"] == "deeplink"
+    assert grok["launch"]["url"].startswith("cursor://anysphere.cursor-deeplink/prompt?text=")
+    assert "implement%20the%20script" in grok["launch"]["url"]
+    assert "grok.com" not in grok["launch"]["url"]
 
 
 def test_launch_and_auto_approve_can_be_turned_off(client, home, block_external_apps, monkeypatch):

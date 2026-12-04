@@ -82,6 +82,8 @@ class SettingsBody(BaseModel):
     antigravity_path: str | None = None
     code_tool: str | None = None
     automate: bool | None = None
+    grok_keystroke_paste: bool | None = None
+    grok_app_name: str | None = None
 
 
 class PasteBody(BaseModel):
@@ -304,6 +306,8 @@ def create_app() -> FastAPI:
                 prompt=result["text"] if result["copy_allowed"] else "",
                 gemini_url=str(prefs["gemini_url"]),
                 antigravity_path=str(prefs["antigravity_path"]),
+                grok_keystroke=bool(prefs["grok_keystroke_paste"]),
+                grok_app_name=str(prefs["grok_app_name"]),
             )
         except Exception as exc:
             result["launch"] = {"launched": False, "target": None, "detail": str(exc), "prompt_file": None}
@@ -321,6 +325,8 @@ def create_app() -> FastAPI:
             "antigravity_path": current["antigravity_path"],
             "automate": current["automate"],
             "gemini_model": current["gemini_model"],
+            "grok_app_name": current["grok_app_name"],
+            "grok_keystroke_paste": current["grok_keystroke_paste"],
             "launch_scopes": list(LAUNCH_SCOPES),
             "auto_approve_modes": list(AUTO_APPROVE_MODES),
             "code_tools": list(CODE_TOOLS),
@@ -352,6 +358,10 @@ def create_app() -> FastAPI:
             updates["antigravity_path"] = body.antigravity_path.strip()
         if body.automate is not None:
             updates["automate"] = body.automate
+        if body.grok_keystroke_paste is not None:
+            updates["grok_keystroke_paste"] = body.grok_keystroke_paste
+        if body.grok_app_name is not None and body.grok_app_name.strip():
+            updates["grok_app_name"] = body.grok_app_name.strip()
         outcome = sync_claude_permissions(body.auto_approve)
         if not outcome.get("ok"):
             raise HTTPException(status_code=409, detail=outcome.get("detail", "Could not update Claude settings."))
@@ -367,6 +377,8 @@ def create_app() -> FastAPI:
             "gemini_url": saved["gemini_url"],
             "antigravity_path": saved["antigravity_path"],
             "automate": saved["automate"],
+            "grok_keystroke_paste": saved["grok_keystroke_paste"],
+            "grok_app_name": saved["grok_app_name"],
             "permissions": outcome,
         }
 

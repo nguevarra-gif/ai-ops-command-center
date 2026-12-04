@@ -17,6 +17,16 @@ def _task(goal: str) -> dict:
 
 def test_gemini_runs_in_window_and_skips_the_browser(client, home, block_external_apps, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    turned_on = client.post(
+        "/api/settings",
+        json={
+            "launch_on_route": True,
+            "launch_scope": "focused",
+            "auto_approve": "off",
+            "automate": True,
+        },
+    )
+    assert turned_on.status_code == 200
     notes = home / "notes"
     notes.mkdir()
     client.post("/api/projects", json={"name": "Notes", "path": str(notes), "lane": "personal"})

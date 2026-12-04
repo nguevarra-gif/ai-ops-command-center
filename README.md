@@ -6,9 +6,9 @@ Local desktop app for a three-lane prompting workflow:
 - **Google AI Pro (Compression Intern)** for PDFs, transcripts, and research
 - **Personal Grok** for execution, synthesis, and doorbell alerts
 
-The app binds to `127.0.0.1` only. It does not read files inside `~/ai-ops/work/`. A routed task runs in this window: Gemini through `GEMINI_API_KEY`, Grok through the `grok` command or `XAI_API_KEY`, Claude through the `claude` command, and Antigravity through `agy`. Another application opens only when that run cannot start.
+The app binds to `127.0.0.1` only. It does not read files inside `~/ai-ops/work/`. No API key is required. A Grok route opens the Grok Build desktop app with the prompt already filled in.
 
-Tests do not need a key and do not call those services. A real `GEMINI_API_KEY` in `.env` is gitignored.
+Optional in-window API or CLI runs stay off unless you turn on **Run the task in this window**. Tests do not need a key.
 
 ## Mac
 
@@ -61,17 +61,21 @@ Both switches are in the Settings tab and in `~/ai-ops/config.json`.
 
 Approve edits is the default because a full bypass would also auto-approve shell commands. Use bypass only when you want that.
 
-## Try it on Windows
+## Try Grok on macOS
 
-The task runs in this window. Another app opens only when that run cannot start and **Open the tool when routing** is on.
+Grok Build is the desktop app. It does not use a `grok://` link. The app opens:
 
-1. Put `GEMINI_API_KEY=...` in `.env` next to `main.py`. That file stays off GitHub. Install the `claude` and `grok` commands for those lanes. Antigravity needs `agy` on `PATH`.
+`cursor://anysphere.cursor-deeplink/prompt?text=...`
+
+That is the documented Grok Build prompt link. The prompt is filled in. Grok Build does not send it until you review and confirm. No API key is used. `grok.com` is not opened for this route, because that site does not accept a prompt in the address bar.
+
+1. Install Grok Build and leave **Run the task in this window** unchecked.
 2. `python main.py`
-3. In Settings, leave **Run the task in this window** checked and click **Save settings**.
-4. Prompt Studio: Goal `summarize the transcript pdf`, plus Why, Avoid, and three Done List lines. Click **Compile & Copy Batched Prompt**.
-5. The banner says `Running the task in this window…`, then `Gemini finished in this window.` The reply is in the panel, and a `.md` file is under `%USERPROFILE%\ai-ops\personal\briefs`. Gemini's website stays closed.
-6. Add a repository and route an edit. The `claude` command runs in that folder and the result shows here. Switch **Code tool** to Google Antigravity to run `agy` instead.
-7. If a lane cannot run, the banner names the missing piece (`GEMINI_API_KEY`, `claude`, `grok`, or `agy`). Turn on **Open the tool when routing** only for that fallback.
+3. Prompt Studio: Goal `implement the script and fix the bug`, plus Why, Avoid, and three Done List lines. Click **Compile & Copy Batched Prompt**.
+4. Grok Build opens with that prompt in the chat box. The banner says it was filled in.
+5. A prompt that would make a link longer than 10,000 characters is not put in the link. The banner then says to paste. Turn on **On Mac, paste a too-long prompt into Grok Build with Cmd+V** only if you want this app to press paste. macOS will ask for Accessibility permission the first time.
+
+On Windows the same Grok Build link is opened. The Cmd+V keystroke is Mac-only. A too-long prompt stays on the clipboard for Ctrl+V.
 
 ## Tests
 

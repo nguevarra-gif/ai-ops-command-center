@@ -25,7 +25,9 @@ DEFAULT_LAUNCH_ON_ROUTE = True
 DEFAULT_LAUNCH_SCOPE = "focused"
 DEFAULT_AUTO_APPROVE = "edits"
 DEFAULT_CODE_TOOL = "claude"
-DEFAULT_AUTOMATE = True
+DEFAULT_AUTOMATE = False
+DEFAULT_GROK_APP_NAME = "Grok Build"
+DEFAULT_GROK_KEYSTROKE_PASTE = False
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 AUTO_APPROVE_MODES = ("off", "edits", "bypass")
 LAUNCH_SCOPES = ("focused", "all")
@@ -43,6 +45,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "antigravity_path": "",
     "automate": DEFAULT_AUTOMATE,
     "gemini_model": DEFAULT_GEMINI_MODEL,
+    "grok_app_name": DEFAULT_GROK_APP_NAME,
+    "grok_keystroke_paste": DEFAULT_GROK_KEYSTROKE_PASTE,
 }
 
 
@@ -63,6 +67,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
         "antigravity_path": "",
         "automate": DEFAULT_AUTOMATE,
         "gemini_model": DEFAULT_GEMINI_MODEL,
+        "grok_app_name": DEFAULT_GROK_APP_NAME,
+        "grok_keystroke_paste": DEFAULT_GROK_KEYSTROKE_PASTE,
     }
     if not isinstance(loaded, dict):
         return data
@@ -99,6 +105,12 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
     model = loaded.get("gemini_model", data["gemini_model"])
     if not isinstance(model, str) or not _model_ok(model):
         model = data["gemini_model"]
+    app_name = loaded.get("grok_app_name", data["grok_app_name"])
+    if not isinstance(app_name, str) or not app_name.strip() or len(app_name) > 80 or "\x00" in app_name:
+        app_name = data["grok_app_name"]
+    keystroke = loaded.get("grok_keystroke_paste", data["grok_keystroke_paste"])
+    if not isinstance(keystroke, bool):
+        keystroke = data["grok_keystroke_paste"]
     data.update(
         {
             "port": port,
@@ -112,6 +124,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
             "antigravity_path": antigravity_path.strip(),
             "automate": automate,
             "gemini_model": model.strip(),
+            "grok_app_name": app_name.strip(),
+            "grok_keystroke_paste": keystroke,
         }
     )
     return data
@@ -196,6 +210,8 @@ def save_config_updates(updates: dict[str, Any]) -> dict[str, Any]:
         "antigravity_path",
         "automate",
         "gemini_model",
+        "grok_app_name",
+        "grok_keystroke_paste",
     ):
         payload[key] = normalized[key]
     path = config_path()

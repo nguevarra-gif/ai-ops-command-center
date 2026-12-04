@@ -43,8 +43,12 @@ def block_external_apps(monkeypatch):
     def read_text():
         return ""
 
+    def open_url(url):
+        calls["browser"].append(url)
+
     monkeypatch.setattr("services.launcher._popen", popen)
     monkeypatch.setattr("services.launcher.webbrowser.open", browser)
+    monkeypatch.setattr("services.grok_handoff.open_url", open_url)
     monkeypatch.setattr("services.clipboard.copy_text", copy_text)
     monkeypatch.setattr("services.clipboard.read_text", read_text)
     calls["clipboard"] = []

@@ -255,7 +255,11 @@
             <input id="set-antigravity" type="text" placeholder="C:\Users\you\AppData\Local\Programs\Antigravity IDE\Antigravity IDE.exe">
             <label for="set-gemini-url">Saved Gemini Gem URL (optional)</label>
             <input id="set-gemini-url" type="text" placeholder="https://gemini.google.com/gem/…">
-            <p class="muted">Gemini and Grok ignore a prompt pasted into the address bar, so the full prompt is copied for you. After the page opens, paste with Ctrl+V. A saved Gem link opens that Gem instead of a blank chat.</p>
+            <p class="muted">Grok routes open the Grok Build app with the prompt already filled in. No API key is used. A link that would be longer than Grok Build allows is not sent. On Mac you can allow this app to paste it with Cmd+V instead.</p>
+            <label><input id="set-grok-paste" type="checkbox"> On Mac, paste a too-long prompt into Grok Build with Cmd+V</label>
+            <label for="set-grok-app">Grok Build app name</label>
+            <input id="set-grok-app" type="text" value="Grok Build">
+            <p class="muted">API runs stay off unless Run the task in this window is checked. Gemini's website still ignores a prompt in the address bar.</p>
             <div class="row">
               <button class="primary" id="save-settings" type="button">Save settings</button>
             </div>
@@ -528,6 +532,8 @@
       document.getElementById("set-code-tool").value = data.code_tool;
       document.getElementById("set-antigravity").value = data.antigravity_path || "";
       document.getElementById("set-gemini-url").value = data.gemini_url || "";
+      document.getElementById("set-grok-paste").checked = Boolean(data.grok_keystroke_paste);
+      document.getElementById("set-grok-app").value = data.grok_app_name || "Grok Build";
       document.getElementById("launch-pill").textContent = data.launch_on_route ? "Auto-open on" : "Auto-open off";
     }
 
@@ -644,7 +650,9 @@
           auto_approve: document.getElementById("set-approve").value,
           code_tool: document.getElementById("set-code-tool").value,
           antigravity_path: document.getElementById("set-antigravity").value,
-          gemini_url: document.getElementById("set-gemini-url").value
+          gemini_url: document.getElementById("set-gemini-url").value,
+          grok_keystroke_paste: document.getElementById("set-grok-paste").checked,
+          grok_app_name: document.getElementById("set-grok-app").value
         }) });
         document.getElementById("launch-pill").textContent = saved.launch_on_route ? "Auto-open on" : "Auto-open off";
         setBanner(saved.permissions.detail, "good");

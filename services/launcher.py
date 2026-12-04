@@ -194,6 +194,8 @@ def launch_for_route(
     prompt: str = "",
     gemini_url: str = "",
     antigravity_path: str = "",
+    grok_keystroke: bool = False,
+    grok_app_name: str = "Grok Build",
 ) -> dict:
     if not enabled:
         return {
@@ -239,12 +241,7 @@ def launch_for_route(
             "detail": "Opened Gemini in a browser tab. The prompt is not in the URL.",
         }
     if destination == "grok":
-        webbrowser.open(GROK_URL, new=2)
-        return {
-            "launched": True,
-            "target": "browser",
-            "url": GROK_URL,
-            "prompt_file": None,
-            "detail": "Opened Grok in a browser tab. The prompt is not in the URL.",
-        }
+        from services.grok_handoff import deliver_grok
+
+        return deliver_grok(prompt, keystroke=grok_keystroke, app_name=grok_app_name or "Grok Build")
     return {"launched": False, "target": None, "detail": "No external tool for this route.", "prompt_file": None}
