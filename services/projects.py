@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 import threading
 from pathlib import Path
 
@@ -131,9 +132,16 @@ def _public(record: dict) -> dict:
 def list_public() -> list[dict]:
     with _LOCK:
         projects = load_projects()
-    visible = [_public(item) for item in projects]
-    visible.sort(key=lambda item: (not item["focused"], not item["open"], item["name"].casefold()))
-    return visible
+    return [_public(item) for item in projects]
+
+
+def _same_folder(left: str, right: str) -> bool:
+    """Compare two saved paths after resolving them, ignoring case only where the OS does."""
+    first = str(_candidate(Path(left)))
+    second = str(_candidate(Path(right)))
+    if sys.platform in {"darwin", "win32"}:
+        return first.casefold() == second.casefold()
+    return first == second
 
 
 def _require_name(name: str) -> str:
@@ -170,9 +178,12 @@ def add_project(name: str, path: str, lane: str | None = None) -> dict:
     with _LOCK:
         projects = load_projects()
         for current in projects:
-            current_path = str(current.get("path", ""))
-            if current_path.casefold() == record["path"].casefold():
-                raise ValueError("That repository path is already added.")
+            if _same_folder(str(current.get("path", "")), record["path"]):
+                raise ValueError(
+                    f"That repository path is already added as \"{current.get('name', '')}\". "
+                    "Select it from the list instead."
+                )
+        for current in projects:
             current["focused"] = False
         projects.append(record)
         _save(projects)
