@@ -20,6 +20,11 @@ DEFAULT_WORK_LEAK_KEYWORDS = [
     "ai-ops\\work",
     "~/ai-ops/work",
 ]
+DEFAULT_WORK_PATH_MARKERS = [
+    "mobileapps_traxion",
+    "ai-ops/work",
+    "ai-ops\\work",
+]
 
 DEFAULT_LAUNCH_ON_ROUTE = True
 DEFAULT_LAUNCH_SCOPE = "focused"
@@ -37,6 +42,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "port": DEFAULT_PORT,
     "token_warning_threshold": DEFAULT_TOKEN_WARNING_THRESHOLD,
     "work_leak_keywords": list(DEFAULT_WORK_LEAK_KEYWORDS),
+    "work_path_markers": list(DEFAULT_WORK_PATH_MARKERS),
+    "personal_path_markers": [],
     "launch_on_route": DEFAULT_LAUNCH_ON_ROUTE,
     "launch_scope": DEFAULT_LAUNCH_SCOPE,
     "auto_approve": DEFAULT_AUTO_APPROVE,
@@ -59,6 +66,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
         "port": DEFAULT_PORT,
         "token_warning_threshold": DEFAULT_TOKEN_WARNING_THRESHOLD,
         "work_leak_keywords": list(DEFAULT_WORK_LEAK_KEYWORDS),
+        "work_path_markers": list(DEFAULT_WORK_PATH_MARKERS),
+        "personal_path_markers": [],
         "launch_on_route": DEFAULT_LAUNCH_ON_ROUTE,
         "launch_scope": DEFAULT_LAUNCH_SCOPE,
         "auto_approve": DEFAULT_AUTO_APPROVE,
@@ -81,6 +90,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
     keywords = loaded.get("work_leak_keywords", data["work_leak_keywords"])
     if not isinstance(keywords, list) or not all(isinstance(item, str) for item in keywords):
         keywords = list(data["work_leak_keywords"])
+    work_markers = _string_list(loaded.get("work_path_markers"), data["work_path_markers"])
+    personal_markers = _string_list(loaded.get("personal_path_markers"), data["personal_path_markers"])
     launch = loaded.get("launch_on_route", data["launch_on_route"])
     if not isinstance(launch, bool):
         launch = data["launch_on_route"]
@@ -116,6 +127,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
             "port": port,
             "token_warning_threshold": float(threshold) if not isinstance(threshold, int) else threshold,
             "work_leak_keywords": list(keywords),
+            "work_path_markers": work_markers,
+            "personal_path_markers": personal_markers,
             "launch_on_route": launch,
             "launch_scope": scope,
             "auto_approve": approve,
@@ -129,6 +142,12 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
         }
     )
     return data
+
+
+def _string_list(value: Any, fallback: list[str]) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
+        return list(fallback)
+    return [item.strip() for item in value]
 
 
 def _model_ok(value: str) -> bool:
@@ -202,6 +221,8 @@ def save_config_updates(updates: dict[str, Any]) -> dict[str, Any]:
         "port",
         "token_warning_threshold",
         "work_leak_keywords",
+        "work_path_markers",
+        "personal_path_markers",
         "launch_on_route",
         "launch_scope",
         "auto_approve",

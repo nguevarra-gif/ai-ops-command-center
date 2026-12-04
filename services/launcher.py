@@ -204,6 +204,14 @@ def launch_for_route(
             "detail": "Automatic open is off. The prompt stays in this window.",
             "prompt_file": None,
         }
+    if destination == "script":
+        return {
+            "launched": False,
+            "target": None,
+            "url": None,
+            "prompt_file": None,
+            "detail": "No model is opened. Put a zero-AI script in personal/scripts.",
+        }
     folders = _folders(projects, scope)
     if destination == "claude":
         result = _open_code_tool(

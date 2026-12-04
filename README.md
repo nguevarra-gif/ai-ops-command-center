@@ -61,6 +61,17 @@ Both switches are in the Settings tab and in `~/ai-ops/config.json`.
 
 Approve edits is the default because a full bypass would also auto-approve shell commands. Use bypass only when you want that.
 
+## How a prompt is routed
+
+You do not choose Gemini, Grok, or Claude. **Compile & Copy Batched Prompt** trims filler, drops duplicate edits, and shows one line: the route, why, and the estimated tokens. **Send this route** performs the handoff. The other three buttons are a one-click override.
+
+- A short general ask, such as what to eat for lunch, goes to Grok Build. An open work repo is left out of that prompt.
+- A repository edit, or any task that names a work path, goes to the employer code tool. Gemini and Grok never receive it.
+- A PDF, transcript, or text over 1,500 estimated tokens goes to Gemini first, with a request for a brief under 400 words. Grok is told to wait for that brief.
+- A repeatable task does not call a model. The route tells you to put a Python script in `personal/scripts`.
+
+A new repository is marked from its path. `mobileapps_traxion` and `~/ai-ops/work` are work. Anything unrecognized defaults to work. You can still force personal or work. A path inside `~/ai-ops/work` cannot be forced to personal. The markers live in `~/ai-ops/config.json` as `work_path_markers` and `personal_path_markers`.
+
 ## Try Grok on macOS
 
 Grok Build is the desktop app. It does not use a `grok://` link. The app opens:

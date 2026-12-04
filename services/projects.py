@@ -28,6 +28,23 @@ def _candidate(path: Path) -> Path:
     return path.absolute()
 
 
+def infer_lane(path: Path) -> tuple[str, str]:
+    """Guess work or personal from the path. Unsure paths default to work."""
+    if location_is_work(path):
+        return "work", "inside ~/ai-ops/work"
+    from services.config import load_config
+
+    text = str(path).replace("\\", "/").casefold()
+    config = load_config()
+    for marker in config.get("personal_path_markers") or []:
+        if marker and str(marker).casefold() in text:
+            return "personal", f"path matches {marker}"
+    for marker in config.get("work_path_markers") or []:
+        if marker and str(marker).casefold() in text:
+            return "work", f"path matches {marker}"
+    return "work", "defaulted to work because this path is not a known personal path"
+
+
 def location_is_work(path: Path) -> bool:
     """True when `path` is inside the work air gap or contains it."""
     work = work_dir()
@@ -102,6 +119,7 @@ def _public(record: dict) -> dict:
         "name": str(record.get("name", "")),
         "path": str(record.get("path", "")),
         "lane": lane,
+        "lane_reason": str(record.get("lane_reason") or infer_lane(path)[1]),
         "lane_locked": location_is_work(path),
         "open": bool(record.get("open")),
         "focused": bool(record.get("focused")),
@@ -130,15 +148,22 @@ def _require_name(name: str) -> str:
 def add_project(name: str, path: str, lane: str | None = None) -> dict:
     cleaned_name = _require_name(name)
     folder = normalize_project_path(path)
-    if lane not in {None, "work", "personal"}:
-        raise ValueError("Lane must be work or personal.")
+    if lane not in {None, "", "auto", "work", "personal"}:
+        raise ValueError("Lane must be auto, work, or personal.")
+    inferred, inferred_reason = infer_lane(folder)
     locked = location_is_work(folder)
-    chosen = "work" if locked else (lane or "personal")
+    if locked or lane in {None, "", "auto"}:
+        chosen = inferred
+        reason = inferred_reason
+    else:
+        chosen = lane
+        reason = "you set this lane"
     record = {
         "id": secrets.token_hex(8),
         "name": cleaned_name,
         "path": str(folder),
         "lane": chosen,
+        "lane_reason": reason,
         "open": True,
         "focused": True,
     }

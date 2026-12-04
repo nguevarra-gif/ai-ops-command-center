@@ -42,6 +42,8 @@ class CompileBody(BaseModel):
     done_list: list[str]
     batch: list[str] = Field(default_factory=list)
     source_brief: str = ""
+    override: str | None = None
+    handoff: bool = True
 
 
 class GuardBody(BaseModel):
@@ -275,7 +277,13 @@ def create_app() -> FastAPI:
             done_list=body.done_list,
             batch=body.batch,
             source_brief=body.source_brief,
+            override=body.override,
         )
+        if not body.handoff:
+            result["clipboard"] = {"ok": False, "detail": "Review the route, then send it."}
+            result["automation"] = {"ran": False, "output": "", "detail": "Waiting for you to send this route."}
+            result["launch"] = {"launched": False, "target": None, "url": None, "detail": result.get("reason", "")}
+            return result
         prefs = load_config()
         if result["copy_allowed"]:
             result["clipboard"] = clipboard.copy_text(result["text"])

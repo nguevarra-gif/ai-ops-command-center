@@ -123,15 +123,16 @@
         <section id="panel-studio" class="panel active">
           <div id="add-box" class="card" hidden>
             <strong>Add a repository</strong>
-            <p class="muted">It opens as a tab here. Turning on automatic launch reuses one VS Code window for Claude, or one browser tab for Gemini or Grok.</p>
+            <p class="muted">You do not pick the model. The path is marked work or personal automatically, and each prompt then takes the cheapest safe route. A work repository is never sent to Gemini or Grok.</p>
             <label for="project-name">Name</label>
             <input id="project-name" type="text" placeholder="billing-api">
             <label for="project-path">Path</label>
             <input id="project-path" type="text" placeholder="~/ai-ops/work/billing-api">
-            <label for="project-lane">Lane</label>
+            <label for="project-lane">Lane override</label>
             <select id="project-lane">
-              <option value="personal">Personal — Gemini or Grok</option>
-              <option value="work">Work — Employer Claude only</option>
+              <option value="auto">Auto from the path</option>
+              <option value="work">Force work</option>
+              <option value="personal">Force personal</option>
             </select>
             <div class="row">
               <button class="primary" id="add-project" type="button">Add and open</button>
@@ -162,6 +163,16 @@
               <ul id="batch-list"></ul>
               <label for="source-brief">Source brief</label>
               <textarea id="source-brief"></textarea>
+            </div>
+          </div>
+          <div id="route-choice" class="card" hidden>
+            <p id="route-reason"></p>
+            <p id="route-tokens"></p>
+            <div class="row">
+              <button class="primary" id="send-route" type="button">Send this route</button>
+              <button class="ghost" type="button" data-override="grok">Use Grok</button>
+              <button class="ghost" type="button" data-override="gemini">Use Gemini</button>
+              <button class="ghost" type="button" data-override="claude">Use Claude</button>
             </div>
           </div>
           <div class="row">
@@ -379,15 +390,25 @@
         ]));
       });
     }
-    function studioPayload() {
+    function studioPayload(handoff, override) {
       return {
         goal: document.getElementById("goal").value,
         why: document.getElementById("why").value,
         avoid: document.getElementById("avoid").value,
         done_list: state.done,
         batch: state.batch,
-        source_brief: document.getElementById("source-brief").value
+        source_brief: document.getElementById("source-brief").value,
+        handoff: Boolean(handoff),
+        override: override || null
       };
+    }
+    function showRouteChoice(route) {
+      const box = document.getElementById("route-choice");
+      box.hidden = false;
+      const saved = route.tokens_saved ? " Saved about " + Math.round(route.tokens_saved) + " tokens by trimming." : "";
+      const compress = route.offer_compression ? " Raw text stays here. Gemini should return a brief under 400 words." : "";
+      document.getElementById("route-reason").textContent = route.label + " — " + route.reason;
+      document.getElementById("route-tokens").textContent = "About " + Math.round(route.estimated_tokens) + " tokens." + saved + compress;
     }
     function renderProjects() {
       const host = document.getElementById("open-projects");
@@ -550,7 +571,7 @@
         await api("/api/projects", { method: "POST", body: JSON.stringify({
           name: document.getElementById("project-name").value,
           path: document.getElementById("project-path").value,
-          lane: document.getElementById("project-lane").value
+          lane: document.getElementById("project-lane").value === "auto" ? null : document.getElementById("project-lane").value
         }) });
         state.lastProjects = "";
         await refreshProjects();
@@ -559,8 +580,9 @@
     });
     document.getElementById("compile").addEventListener("click", async () => {
       try {
-        setBanner("Running the task in this window…", "warn");
-        const route = await api("/api/route", { method: "POST", body: JSON.stringify(studioPayload()) });
+        setBanner("Choosing the cheapest safe route…", "warn");
+        const route = await api("/api/route", { method: "POST", body: JSON.stringify(studioPayload(false)) });
+        showRouteChoice(route);
         document.getElementById("route-card").hidden = false;
         document.getElementById("route-label").textContent = route.label;
         const steps = document.getElementById("route-steps");
@@ -572,7 +594,22 @@
         const pre = document.getElementById("compiled");
         pre.hidden = false;
         pre.textContent = route.text;
-        const auto = route.automation || { ran: false, output: "", detail: "" };
+        setBanner(route.label + ". About " + Math.round(route.estimated_tokens) + " tokens. " + route.reason, "good");
+      } catch (error) { setBanner(error.message, "bad"); }
+    });
+    document.getElementById("send-route").addEventListener("click", () => sendRoute(null));
+    document.querySelectorAll("[data-override]").forEach((button) => {
+      button.addEventListener("click", () => sendRoute(button.getAttribute("data-override")));
+    });
+    async function sendRoute(override) {
+      try {
+        setBanner("Sending the chosen route…", "warn");
+        const route = await api("/api/route", { method: "POST", body: JSON.stringify(studioPayload(true, override)) });
+        if (route.override_rejected) {
+          setBanner("That override stays on the code tool. Work is not sent to Gemini or Grok.", "bad");
+        }
+        showRouteChoice(route);
+        const auto = route.automation || { ran: false, output: "" };
         const output = document.getElementById("automation-output");
         output.hidden = !auto.output;
         output.textContent = auto.output || "";
@@ -580,19 +617,9 @@
           setBanner(auto.detail, "good");
           return;
         }
-        if (!route.copy_allowed) {
-          setBanner((route.clipboard && route.clipboard.detail) || "Personal copy blocked. Use Claude or Antigravity, or close the work project.", "bad");
-          return;
-        }
-        const copied = route.clipboard || { ok: false, detail: "Clipboard unavailable." };
-        let toast = copied.detail || "";
-        if (!copied.ok) {
-          const fallback = await writeClipboard(route.text);
-          if (fallback) toast = "Prompt copied. Paste with Ctrl+V.";
-        }
-        setBanner(toast + (route.launch && route.launch.detail ? " " + route.launch.detail : ""), copied.ok ? "good" : "warn");
+        setBanner((route.launch && route.launch.detail) || route.reason, route.launch && route.launch.launched ? "good" : "warn");
       } catch (error) { setBanner(error.message, "bad"); }
-    });
+    }
     document.getElementById("copy-gemini-preset").addEventListener("click", async () => {
       const data = await api("/api/prompts/gemini-intern-gem.md");
       await guardedCopy(data.text);
