@@ -444,9 +444,21 @@
         renderProjects();
       }
     }
-    async function selectProject(id) { await api("/api/projects/" + id + "/open", { method: "POST", body: "{}" }); state.lastProjects = ""; refreshProjects(); }
-    async function closeProject(id) { await api("/api/projects/" + id + "/close", { method: "POST", body: "{}" }); state.lastProjects = ""; refreshProjects(); }
-    async function removeProject(id) { await api("/api/projects/" + id, { method: "DELETE" }); state.lastProjects = ""; refreshProjects(); }
+    async function changeProject(request) {
+      try {
+        await request();
+        state.lastProjects = "";
+        await refreshProjects();
+      } catch (error) { setBanner(error.message, "bad"); }
+    }
+    function selectProject(id) { return changeProject(() => api("/api/projects/" + id + "/open", { method: "POST", body: "{}" })); }
+    function closeProject(id) { return changeProject(() => api("/api/projects/" + id + "/close", { method: "POST", body: "{}" })); }
+    function removeProject(id) { return changeProject(() => api("/api/projects/" + id, { method: "DELETE" })); }
+    function resetAddForm() {
+      document.getElementById("project-name").value = "";
+      document.getElementById("project-path").value = "";
+      document.getElementById("project-lane").value = "auto";
+    }
 
     async function refreshInbox() {
       const data = await api("/api/inbox");
@@ -566,17 +578,24 @@
       const input = document.getElementById("batch-input");
       if (input.value.trim()) { state.batch.push(input.value.trim()); input.value = ""; renderBatch(); }
     });
-    document.getElementById("add-project").addEventListener("click", async () => {
+    document.getElementById("add-project").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
       try {
-        await api("/api/projects", { method: "POST", body: JSON.stringify({
+        const lane = document.getElementById("project-lane").value;
+        const added = await api("/api/projects", { method: "POST", body: JSON.stringify({
           name: document.getElementById("project-name").value,
           path: document.getElementById("project-path").value,
-          lane: document.getElementById("project-lane").value === "auto" ? null : document.getElementById("project-lane").value
+          lane: lane === "auto" ? null : lane
         }) });
+        resetAddForm();
         state.lastProjects = "";
         await refreshProjects();
-        setBanner("Project opened in this window.", "good");
+        document.getElementById("project-name").focus();
+        setBanner((added.project ? added.project.name + " opened. " : "Project opened. ") + "Add another or close this panel.", "good");
       } catch (error) { setBanner(error.message, "bad"); }
+      finally { button.disabled = false; }
     });
     document.getElementById("compile").addEventListener("click", async () => {
       try {
