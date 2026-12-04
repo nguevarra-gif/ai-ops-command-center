@@ -174,6 +174,7 @@
             <ol id="route-steps"></ol>
             <p id="route-launch" class="muted"></p>
             <p id="route-guard"></p>
+            <pre id="automation-output" hidden></pre>
           </div>
           <pre id="compiled" hidden></pre>
         </section>
@@ -224,6 +225,9 @@
 
         <section id="panel-settings" class="panel">
           <div class="card">
+            <strong>Run here</strong>
+            <p class="muted">The task runs in this window. Gemini uses GEMINI_API_KEY from .env. Grok uses the grok command, or XAI_API_KEY. Claude uses the claude command. Antigravity uses agy. Another application opens only if this run cannot start and automatic open is on.</p>
+            <label><input id="set-automate" type="checkbox" checked> Run the task in this window</label>
             <strong>Automatic open</strong>
             <p class="muted">On routes, open only the tool that was chosen. VS Code is reused with <code>--reuse-window</code>. Gemini and Grok open as one browser tab, and the prompt is copied here instead of being placed in the URL. Turn this off to stay in this window only.</p>
             <label><input id="set-launch" type="checkbox"> Open the tool when routing</label>
@@ -517,6 +521,7 @@
     }
     async function refreshSettings() {
       const data = await api("/api/settings");
+      document.getElementById("set-automate").checked = data.automate !== false;
       document.getElementById("set-launch").checked = data.launch_on_route;
       document.getElementById("set-scope").value = data.launch_scope;
       document.getElementById("set-approve").value = data.auto_approve;
@@ -548,6 +553,7 @@
     });
     document.getElementById("compile").addEventListener("click", async () => {
       try {
+        setBanner("Running the task in this window…", "warn");
         const route = await api("/api/route", { method: "POST", body: JSON.stringify(studioPayload()) });
         document.getElementById("route-card").hidden = false;
         document.getElementById("route-label").textContent = route.label;
@@ -560,6 +566,14 @@
         const pre = document.getElementById("compiled");
         pre.hidden = false;
         pre.textContent = route.text;
+        const auto = route.automation || { ran: false, output: "", detail: "" };
+        const output = document.getElementById("automation-output");
+        output.hidden = !auto.output;
+        output.textContent = auto.output || "";
+        if (auto.ran) {
+          setBanner(auto.detail, "good");
+          return;
+        }
         if (!route.copy_allowed) {
           setBanner((route.clipboard && route.clipboard.detail) || "Personal copy blocked. Use Claude or Antigravity, or close the work project.", "bad");
           return;
@@ -624,6 +638,7 @@
     document.getElementById("save-settings").addEventListener("click", async () => {
       try {
         const saved = await api("/api/settings", { method: "POST", body: JSON.stringify({
+          automate: document.getElementById("set-automate").checked,
           launch_on_route: document.getElementById("set-launch").checked,
           launch_scope: document.getElementById("set-scope").value,
           auto_approve: document.getElementById("set-approve").value,

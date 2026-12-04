@@ -25,6 +25,8 @@ DEFAULT_LAUNCH_ON_ROUTE = True
 DEFAULT_LAUNCH_SCOPE = "focused"
 DEFAULT_AUTO_APPROVE = "edits"
 DEFAULT_CODE_TOOL = "claude"
+DEFAULT_AUTOMATE = True
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 AUTO_APPROVE_MODES = ("off", "edits", "bypass")
 LAUNCH_SCOPES = ("focused", "all")
 CODE_TOOLS = ("claude", "antigravity")
@@ -39,6 +41,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "code_tool": DEFAULT_CODE_TOOL,
     "gemini_url": "",
     "antigravity_path": "",
+    "automate": DEFAULT_AUTOMATE,
+    "gemini_model": DEFAULT_GEMINI_MODEL,
 }
 
 
@@ -57,6 +61,8 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
         "code_tool": DEFAULT_CODE_TOOL,
         "gemini_url": "",
         "antigravity_path": "",
+        "automate": DEFAULT_AUTOMATE,
+        "gemini_model": DEFAULT_GEMINI_MODEL,
     }
     if not isinstance(loaded, dict):
         return data
@@ -87,6 +93,12 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
     antigravity_path = loaded.get("antigravity_path", "")
     if not isinstance(antigravity_path, str) or "\x00" in antigravity_path or len(antigravity_path) > 500:
         antigravity_path = ""
+    automate = loaded.get("automate", data["automate"])
+    if not isinstance(automate, bool):
+        automate = data["automate"]
+    model = loaded.get("gemini_model", data["gemini_model"])
+    if not isinstance(model, str) or not _model_ok(model):
+        model = data["gemini_model"]
     data.update(
         {
             "port": port,
@@ -98,9 +110,16 @@ def _normalized(loaded: dict[str, Any] | None) -> dict[str, Any]:
             "code_tool": code_tool,
             "gemini_url": gemini_url.strip(),
             "antigravity_path": antigravity_path.strip(),
+            "automate": automate,
+            "gemini_model": model.strip(),
         }
     )
     return data
+
+
+def _model_ok(value: str) -> bool:
+    text = value.strip()
+    return bool(text) and all(character.isalnum() or character in ".-_" for character in text)
 
 
 def _gemini_url_error(value: str) -> str:
@@ -175,6 +194,8 @@ def save_config_updates(updates: dict[str, Any]) -> dict[str, Any]:
         "code_tool",
         "gemini_url",
         "antigravity_path",
+        "automate",
+        "gemini_model",
     ):
         payload[key] = normalized[key]
     path = config_path()

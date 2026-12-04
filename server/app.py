@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
-from services import clipboard
+from services import automate, clipboard
 from services.alerts import DoorbellPayload, alert_by_id, append_alert, read_alerts
 from services.bootstrapper import doorbell_script, ensure_directories, health_report, install_missing
 from services.config import AUTO_APPROVE_MODES, CODE_TOOLS, LAUNCH_SCOPES, load_config, save_config_updates, validate_gemini_url
@@ -81,6 +81,7 @@ class SettingsBody(BaseModel):
     gemini_url: str | None = None
     antigravity_path: str | None = None
     code_tool: str | None = None
+    automate: bool | None = None
 
 
 class PasteBody(BaseModel):
@@ -281,11 +282,24 @@ def create_app() -> FastAPI:
                 "ok": False,
                 "detail": "Copy blocked because this prompt contains work data.",
             }
+        if prefs.get("automate", True):
+            try:
+                result["automation"] = automate.execute(
+                    result["destination"],
+                    result["text"],
+                    result["open_projects"],
+                    prefs,
+                )
+            except Exception as exc:
+                result["automation"] = {"ran": False, "output": "", "detail": str(exc)}
+        else:
+            result["automation"] = {"ran": False, "output": "", "detail": "In-window run is off."}
+        ran = bool(result["automation"].get("ran"))
         try:
             result["launch"] = launch_for_route(
                 result["destination"],
                 result["open_projects"],
-                enabled=bool(prefs["launch_on_route"]),
+                enabled=bool(prefs["launch_on_route"]) and not ran,
                 scope=str(prefs["launch_scope"]),
                 prompt=result["text"] if result["copy_allowed"] else "",
                 gemini_url=str(prefs["gemini_url"]),
@@ -305,6 +319,8 @@ def create_app() -> FastAPI:
             "code_tool": current["code_tool"],
             "gemini_url": current["gemini_url"],
             "antigravity_path": current["antigravity_path"],
+            "automate": current["automate"],
+            "gemini_model": current["gemini_model"],
             "launch_scopes": list(LAUNCH_SCOPES),
             "auto_approve_modes": list(AUTO_APPROVE_MODES),
             "code_tools": list(CODE_TOOLS),
@@ -334,6 +350,8 @@ def create_app() -> FastAPI:
             if "\x00" in body.antigravity_path or len(body.antigravity_path) > 500:
                 raise HTTPException(status_code=400, detail="Antigravity path is not usable.")
             updates["antigravity_path"] = body.antigravity_path.strip()
+        if body.automate is not None:
+            updates["automate"] = body.automate
         outcome = sync_claude_permissions(body.auto_approve)
         if not outcome.get("ok"):
             raise HTTPException(status_code=409, detail=outcome.get("detail", "Could not update Claude settings."))
@@ -348,6 +366,7 @@ def create_app() -> FastAPI:
             "code_tool": saved["code_tool"],
             "gemini_url": saved["gemini_url"],
             "antigravity_path": saved["antigravity_path"],
+            "automate": saved["automate"],
             "permissions": outcome,
         }
 

@@ -6,9 +6,9 @@ Local desktop app for a three-lane prompting workflow:
 - **Google AI Pro (Compression Intern)** for PDFs, transcripts, and research
 - **Personal Grok** for execution, synthesis, and doorbell alerts
 
-The app binds to `127.0.0.1` only. It does not call Gemini, OpenAI, Anthropic, or any other API. It does not read files inside `~/ai-ops/work/`.
+The app binds to `127.0.0.1` only. It does not read files inside `~/ai-ops/work/`. A routed task runs in this window: Gemini through `GEMINI_API_KEY`, Grok through the `grok` command or `XAI_API_KEY`, Claude through the `claude` command, and Antigravity through `agy`. Another application opens only when that run cannot start.
 
-No API key is required to run or test this project. A `GEMINI_API_KEY` line in a gitignored `.env` is ignored by the app and by the test suite.
+Tests do not need a key and do not call those services. A real `GEMINI_API_KEY` in `.env` is gitignored.
 
 ## Mac
 
@@ -61,14 +61,17 @@ Both switches are in the Settings tab and in `~/ai-ops/config.json`.
 
 Approve edits is the default because a full bypass would also auto-approve shell commands. Use bypass only when you want that.
 
-## Try the handoff on Windows
+## Try it on Windows
 
-1. `python main.py`
-2. Settings: leave **Open the tool when routing** on. For a saved Gem, paste an `https://gemini.google.com/gem/...` link and save.
-3. Prompt Studio: write a research task such as "summarize the transcript pdf", with three Done List lines, then **Compile & Copy Batched Prompt**.
-4. The banner says `Prompt copied. Paste with Ctrl+V.` Gemini opens. Click the chat box and press Ctrl+V. The full prompt is there. It is not in the address bar.
-5. In Gemini, copy the reply. In Inbox & Briefs, click **Paste brief from clipboard**. A `.md` file appears under `%USERPROFILE%\ai-ops\personal\briefs`.
-6. Add a work repo, set **Code tool** to Google Antigravity, save, and route an edit. Antigravity opens that folder, and the same Ctrl+V toast is shown. If Antigravity is not on PATH, set **Antigravity path** to `%LOCALAPPDATA%\Programs\Antigravity IDE\Antigravity IDE.exe`.
+The task runs in this window. Another app opens only when that run cannot start and **Open the tool when routing** is on.
+
+1. Put `GEMINI_API_KEY=...` in `.env` next to `main.py`. That file stays off GitHub. Install the `claude` and `grok` commands for those lanes. Antigravity needs `agy` on `PATH`.
+2. `python main.py`
+3. In Settings, leave **Run the task in this window** checked and click **Save settings**.
+4. Prompt Studio: Goal `summarize the transcript pdf`, plus Why, Avoid, and three Done List lines. Click **Compile & Copy Batched Prompt**.
+5. The banner says `Running the task in this window…`, then `Gemini finished in this window.` The reply is in the panel, and a `.md` file is under `%USERPROFILE%\ai-ops\personal\briefs`. Gemini's website stays closed.
+6. Add a repository and route an edit. The `claude` command runs in that folder and the result shows here. Switch **Code tool** to Google Antigravity to run `agy` instead.
+7. If a lane cannot run, the banner names the missing piece (`GEMINI_API_KEY`, `claude`, `grok`, or `agy`). Turn on **Open the tool when routing** only for that fallback.
 
 ## Tests
 
